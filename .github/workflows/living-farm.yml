@@ -3,7 +3,7 @@ name: Update Kuala Lumpur living farm
 on:
   workflow_dispatch:
   schedule:
-    # Four runs per hour, away from minute zero to reduce congestion.
+    # Every 15 minutes; avoid minute zero congestion.
     - cron: "7,22,37,52 * * * *"
   push:
     branches: [main]
@@ -25,17 +25,36 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout profile source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: "3.13"
 
+      - name: Restore last successful artwork from farm-output
+        shell: bash
+        run: |
+          mkdir -p dist
+          if git fetch --no-tags --depth=1 origin refs/heads/farm-output; then
+            for name in banner-light.svg banner-dark.svg footer-light.svg footer-dark.svg; do
+              if git show "FETCH_HEAD:$name" > "dist/$name"; then
+                echo "Restored $name"
+              else
+                rm -f "dist/$name"
+                echo "::warning::Missing previous $name"
+              fi
+            done
+          else
+            echo "::notice::No farm-output branch found yet; first successful weather lookup will create it."
+          fi
+
       - name: Render both themes using Kuala Lumpur weather and sunrise/sunset
+        id: render_farm
         run: python3 living_farm.py --out dist
 
       - name: Publish generated SVGs to farm-output
+        if: steps.render_farm.outputs.weather_ok == 'true'
         uses: peaceiris/actions-gh-pages@v4
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
